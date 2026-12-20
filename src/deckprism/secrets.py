@@ -40,6 +40,16 @@ def load_access_url(path: Path | None = None) -> str:
     return text
 
 
+def stage_access_url(src: Path | str, dest: Path | str) -> Path:
+    """Copy a kubelet secret file onto dest at mode 600. Load stays strict."""
+    source = Path(src).expanduser()
+    target = Path(dest).expanduser()
+    if not source.is_file():
+        raise SecretError(f"Access URL file missing: {source}")
+    text = source.read_text(encoding="utf-8").strip()
+    return store_access_url(text, target)
+
+
 def store_access_url(access_url: str, path: Path | None = None) -> Path:
     _validate_access_url(access_url)
     target = path or access_url_path()
