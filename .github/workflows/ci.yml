@@ -1,0 +1,11 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    uses: DataKnifeAI/sunobe/.github/workflows/python.yml@main
+    with:
+      python_version: "3.13"

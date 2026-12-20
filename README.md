@@ -1,0 +1,71 @@
+# Deckprism
+
+**Deckprism** — glass in the deck that lights the hold without opening it.
+Household read-only bank window (SimpleFIN) for Hermes and other local apps.
+
+Sister household surface to [Nojutsu](https://github.com/DataKnifeAI/nojutsu)
+(people-first) and [DockFire](https://github.com/DataKnifeAI/dockfire)
+(ops-first). Deckprism is the bank window: one Access URL, a shared cache,
+and read tools. Goals and budgets stay in the apps.
+
+This is not a dashboard, not a Bolster peel, and not `simplefin-mcp`.
+
+## Status
+
+v0 is **stdio MCP** on the machine that holds the secret. HTTP + Authentik
+per-app tokens come when a second app needs the feed. The feed stays on
+household LAN or loopback — not `*.dataknife.net`, not nprd-apps.
+
+GitHub: <https://github.com/DataKnifeAI/deckprism>
+
+## Tools
+
+| Tool | Job |
+|------|-----|
+| `list_accounts` | ids, names, institutions |
+| `get_balances` | default path; `balances-only=1` on the wire |
+| `get_transactions` | requires a start/end window |
+| `healthcheck` | cache age, remaining daily budget, credential file present |
+
+No claim, pay, transfer, categorize-write, webhook, or sampling.
+
+## Claim (human CLI)
+
+The Access URL is a password. Claim from a terminal on this box:
+
+```bash
+pip install -e .
+# Setup token from SimpleFIN Bridge → Apps → create, stdin only:
+deckprism claim
+# Already have an Access URL:
+deckprism claim --access-url-stdin
+```
+
+Writes `~/.config/deckprism/access_url` mode 600 (or
+`$DECKPRISM_ACCESS_URL_FILE`). Never pass the URL as a flag, in
+`config.yaml`, or in chat. Revoke on the Bridge when done.
+
+## Hermes (stdio)
+
+```yaml
+mcp_servers:
+  deckprism:
+    command: "deckprism"
+    args: ["serve"]
+    sampling:
+      enabled: false
+```
+
+Point the session at a **local** model if tool results must stay on-box.
+Restart Hermes to discover `mcp_deckprism_*`.
+
+## Related
+
+| Project | Role |
+|---------|------|
+| [nojutsu](https://github.com/DataKnifeAI/nojutsu) | Household home center |
+| [dockfire](https://github.com/DataKnifeAI/dockfire) | Homelab services and health |
+
+## License
+
+Apache-2.0 — see [LICENSE](LICENSE).
