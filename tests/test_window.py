@@ -5,6 +5,11 @@ import pytest
 from deckprism.window import WindowError, parse_bound, unix_window
 
 
+def test_fullwidth_digits_are_not_unix():
+    with pytest.raises(WindowError, match="unix seconds or ISO"):
+        parse_bound("１７３６９８５６００")
+
+
 def test_iso_date_to_unix_utc_midnight():
     assert parse_bound("2026-01-15") == int(datetime(2026, 1, 15, tzinfo=UTC).timestamp())
 

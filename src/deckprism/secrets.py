@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import os
 import stat
 from pathlib import Path
@@ -55,8 +56,9 @@ def claim_url_from_setup_token(token: str) -> str:
     if not text:
         raise SecretError("setup token is empty")
     try:
-        raw = base64.b64decode(text, validate=False).decode("utf-8").strip()
-    except (ValueError, UnicodeDecodeError) as exc:
+        padded = text + ("=" * ((4 - len(text) % 4) % 4))
+        raw = base64.b64decode(padded, validate=True).decode("utf-8").strip()
+    except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
         raise SecretError("setup token is not a SimpleFIN claim URL") from exc
     split = urlsplit(raw)
     host = (split.hostname or "").lower()

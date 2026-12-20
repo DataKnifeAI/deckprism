@@ -72,6 +72,48 @@ def test_transactions_use_covering_cache_without_http(tmp_path, monkeypatch):
     ids = [t["id"] for t in listed["accounts"][0]["transactions"]]
     assert ids == ["in"]
     assert listed["errors"] == []
+    assert listed["undated"] == []
+
+
+def test_undated_transactions_are_kept(tmp_path, monkeypatch):
+    cred = tmp_path / "access_url"
+    cache = tmp_path / "accounts.json"
+    store_access_url(URL, cred)
+    save_state(
+        cache,
+        CacheState(
+            fetched_at=datetime.now(UTC),
+            payload={"accounts": [], "errors": []},
+            day=datetime.now(UTC).date().isoformat(),
+            requests=1,
+            txn_fetched_at=datetime.now(UTC),
+            txn_start=1_700_000_000,
+            txn_end=1_700_864_000,
+            txn_payload={
+                "accounts": [
+                    {
+                        "id": "a1",
+                        "name": "Checking",
+                        "transactions": [
+                            {"id": "in", "posted": 1_700_100_000, "amount": "1.00"},
+                            {"id": "pending", "posted": None, "amount": "3.00"},
+                            {"id": "bad", "posted": "soon", "amount": "4.00"},
+                        ],
+                    }
+                ],
+                "errors": [],
+            },
+        ),
+    )
+    monkeypatch.setenv("DECKPRISM_ACCESS_URL_FILE", str(cred))
+    monkeypatch.setenv("DECKPRISM_CACHE_FILE", str(cache))
+    monkeypatch.setattr(
+        "deckprism.tools.fetch_accounts",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no http")),
+    )
+    listed = get_transactions("1700100000", "1700200000")
+    assert [t["id"] for t in listed["accounts"][0]["transactions"]] == ["in"]
+    assert [t["id"] for t in listed["undated"]] == ["pending", "bad"]
 
 
 def test_list_accounts_uses_cache_without_http(tmp_path, monkeypatch):

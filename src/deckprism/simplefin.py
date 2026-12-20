@@ -33,9 +33,9 @@ def fetch_accounts(
     params: dict[str, str] = {"version": "2"}
     if balances_only:
         params["balances-only"] = "1"
-    if start:
+    if start is not None:
         params["start-date"] = str(start)
-    if end:
+    if end is not None:
         params["end-date"] = str(end)
     url = accounts_url(access_url)
     own = client is None

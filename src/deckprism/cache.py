@@ -67,11 +67,24 @@ class CacheState:
 def load_state(path: Path) -> CacheState:
     if not path.is_file():
         return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
+    if not isinstance(raw, dict):
+        return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
     fetched = raw.get("fetched_at")
-    fetched_at = datetime.fromisoformat(fetched) if fetched else None
+    fetched_at = None
+    if fetched:
+        try:
+            fetched_at = datetime.fromisoformat(fetched)
+        except (TypeError, ValueError):
+            fetched_at = None
     day = raw.get("day") or _today()
-    requests = int(raw.get("requests") or 0)
+    try:
+        requests = int(raw.get("requests") or 0)
+    except (TypeError, ValueError):
+        requests = 0
     if day != _today():
         day = _today()
         requests = 0
@@ -82,9 +95,21 @@ def load_state(path: Path) -> CacheState:
     if txn_payload is not None and not isinstance(txn_payload, dict):
         txn_payload = None
     txn_fetched = raw.get("txn_fetched_at")
-    txn_fetched_at = datetime.fromisoformat(txn_fetched) if txn_fetched else None
-    txn_start = raw.get("txn_start")
-    txn_end = raw.get("txn_end")
+    txn_fetched_at = None
+    if txn_fetched:
+        try:
+            txn_fetched_at = datetime.fromisoformat(txn_fetched)
+        except (TypeError, ValueError):
+            txn_fetched_at = None
+    try:
+        txn_start_raw = raw.get("txn_start")
+        txn_end_raw = raw.get("txn_end")
+        txn_start = int(txn_start_raw) if txn_start_raw is not None else None
+        txn_end = int(txn_end_raw) if txn_end_raw is not None else None
+    except (TypeError, ValueError):
+        txn_start = None
+        txn_end = None
+        txn_payload = None
     return CacheState(
         fetched_at=fetched_at,
         payload=payload,
@@ -92,8 +117,8 @@ def load_state(path: Path) -> CacheState:
         requests=requests,
         txn_fetched_at=txn_fetched_at,
         txn_payload=txn_payload,
-        txn_start=int(txn_start) if txn_start is not None else None,
-        txn_end=int(txn_end) if txn_end is not None else None,
+        txn_start=txn_start,
+        txn_end=txn_end,
     )
 
 

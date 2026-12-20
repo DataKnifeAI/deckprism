@@ -87,12 +87,7 @@ def _claim(*, access_url_stdin: bool, file: str | None) -> int:
 
 def _post_claim(setup_token: str) -> str:
     claim_url = claim_url_from_setup_token(setup_token)
-    response = httpx.post(
-        claim_url,
-        content=b"",
-        headers={"Content-Length": "0"},
-        timeout=30.0,
-    )
+    response = httpx.post(claim_url, content=b"", timeout=30.0)
     if response.status_code >= 400:
         raise ValueError(f"claim HTTP {response.status_code}")
     return response.text.strip()

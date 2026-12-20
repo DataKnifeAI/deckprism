@@ -15,7 +15,7 @@ def parse_bound(value: str) -> int:
     text = (value or "").strip()
     if not text:
         raise WindowError("start and end are required")
-    if text.isdigit():
+    if text.isascii() and text.isdigit():
         return int(text)
     try:
         if len(text) == 10 and text[4] == "-" and text[7] == "-":

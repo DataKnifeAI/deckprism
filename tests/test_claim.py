@@ -17,6 +17,11 @@ def test_rejects_non_simplefin_host():
         claim_url_from_setup_token(token)
 
 
+def test_rejects_non_base64():
+    with pytest.raises(SecretError, match="claim URL"):
+        claim_url_from_setup_token("not-a-token!!!")
+
+
 def test_rejects_non_https():
     token = base64.b64encode(b"http://bridge.simplefin.org/simplefin/claim/x").decode()
     with pytest.raises(SecretError, match="https"):

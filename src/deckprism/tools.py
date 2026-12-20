@@ -16,7 +16,7 @@ from deckprism.cache import (
 from deckprism.redact import redact
 from deckprism.secrets import SecretError, access_url_path, load_access_url
 from deckprism.simplefin import SimplefinError, fetch_accounts, summarize_accounts
-from deckprism.window import WindowError, unix_window
+from deckprism.window import MAX_RANGE_SECONDS, WindowError, unix_window
 
 TOOL_NAMES = (
     "list_accounts",
@@ -66,11 +66,10 @@ def _fetch(access_url: str, state: CacheState, **kwargs: Any) -> dict[str, Any]:
     return payload
 
 
-def _snapshot(*, force: bool = False) -> tuple[dict[str, Any], CacheState, str]:
+def _snapshot() -> tuple[dict[str, Any], CacheState, str]:
     state, access_url = _load()
     fresh = (
-        not force
-        and state.payload is not None
+        state.payload is not None
         and state.age_seconds is not None
         and state.age_seconds < TTL_SECONDS
     )
@@ -98,6 +97,7 @@ def _txn_covers(state: CacheState, start: int, end: int) -> bool:
 
 def _filter_txns(payload: dict[str, Any], start: int, end: int) -> dict[str, Any]:
     accounts = []
+    undated: list[dict[str, Any]] = []
     for item in payload.get("accounts") or []:
         if not isinstance(item, dict):
             continue
@@ -105,9 +105,14 @@ def _filter_txns(payload: dict[str, Any], start: int, end: int) -> dict[str, Any
         for txn in item.get("transactions") or []:
             if not isinstance(txn, dict):
                 continue
+            posted_raw = txn.get("posted")
+            if posted_raw is None or posted_raw == "":
+                undated.append(txn)
+                continue
             try:
-                posted = int(txn.get("posted") or 0)
+                posted = int(posted_raw)
             except (TypeError, ValueError):
+                undated.append(txn)
                 continue
             if start <= posted < end:
                 kept.append(txn)
@@ -120,6 +125,7 @@ def _filter_txns(payload: dict[str, Any], start: int, end: int) -> dict[str, Any
         )
     return {
         "accounts": accounts,
+        "undated": undated,
         "errors": list(payload.get("errors") or []),
         "sferrors": list(payload.get("sferrors") or payload.get("errlist") or []),
     }
@@ -144,22 +150,41 @@ def get_transactions(start: str, end: str) -> dict[str, Any]:
         raise ToolError(str(exc)) from exc
 
     state, access_url = _load()
-    if _txn_covers(state, start_ts, end_ts):
+    stale_cover = (
+        _txn_covers(state, start_ts, end_ts)
+        and state.txn_age_seconds is not None
+        and state.txn_age_seconds >= TTL_SECONDS
+        and state.requests >= daily_cap()
+    )
+    if _txn_covers(state, start_ts, end_ts) and (
+        state.txn_age_seconds is not None and state.txn_age_seconds < TTL_SECONDS
+    ):
         assert state.txn_payload is not None
         return redact_payload(_filter_txns(state.txn_payload, start_ts, end_ts), access_url)
+    if stale_cover:
+        assert state.txn_payload is not None
+        body = _filter_txns(state.txn_payload, start_ts, end_ts)
+        body["stale"] = True
+        return redact_payload(body, access_url)
 
     _budget_or_stale(state, can_stale=False)
+    fetch_start, fetch_end = start_ts, end_ts
+    if state.txn_start is not None and state.txn_end is not None:
+        union_s = min(state.txn_start, start_ts)
+        union_e = max(state.txn_end, end_ts)
+        if union_e - union_s <= MAX_RANGE_SECONDS:
+            fetch_start, fetch_end = union_s, union_e
     payload = _fetch(
         access_url,
         state,
         balances_only=False,
-        start=start_ts,
-        end=end_ts,
+        start=fetch_start,
+        end=fetch_end,
     )
     state.txn_payload = payload
     state.txn_fetched_at = datetime.now(UTC)
-    state.txn_start = start_ts
-    state.txn_end = end_ts
+    state.txn_start = fetch_start
+    state.txn_end = fetch_end
     save_state(cache_path(), state)
     return redact_payload(_filter_txns(payload, start_ts, end_ts), access_url)
 
@@ -177,6 +202,12 @@ def healthcheck() -> dict[str, Any]:
             continue
         errors.extend(blob.get("errors") or [])
         errors.extend(blob.get("sferrors") or blob.get("errlist") or [])
+    if present:
+        try:
+            access_url = load_access_url(cred_path)
+            errors = redact_payload({"last_errors": errors}, access_url)["last_errors"]
+        except SecretError:
+            pass
     return {
         "credential_file": str(cred_path),
         "credential_present": present,

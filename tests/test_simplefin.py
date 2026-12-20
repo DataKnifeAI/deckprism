@@ -46,6 +46,14 @@ def test_fetch_balances_only_and_auth():
     assert captured["url"].endswith("/accounts")
 
 
+def test_zero_start_and_end_are_sent():
+    captured = {}
+    client = FakeClient(FakeResponse(200, {"accounts": [], "errors": []}), captured)
+    fetch_accounts(URL, balances_only=False, start=0, end=0, client=client)
+    assert captured["params"]["start-date"] == "0"
+    assert captured["params"]["end-date"] == "0"
+
+
 def test_403_does_not_include_url():
     client = FakeClient(FakeResponse(403), {})
     with pytest.raises(SimplefinError, match="403") as exc:
