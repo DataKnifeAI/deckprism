@@ -64,6 +64,7 @@ async def healthz(_request: Request) -> Response:
 
 def create_http_app(*, host: str = "127.0.0.1"):
     mcp = build_mcp(
+        host=host,
         stateless_http=True,
         json_response=True,
         streamable_http_path="/mcp",
