@@ -14,6 +14,7 @@ from deckprism.secrets import (
     SecretError,
     access_url_path,
     claim_url_from_setup_token,
+    stage_access_url,
     store_access_url,
 )
 from deckprism.tools import ToolError, healthcheck
@@ -55,6 +56,19 @@ def main(argv: list[str] | None = None) -> int:
     health = sub.add_parser("health", help="print cache/budget status")
     health.set_defaults(cmd="health")
 
+    stage = sub.add_parser("stage-secret", help="copy Access URL onto a 0600 file")
+    stage.set_defaults(cmd="stage-secret")
+    stage.add_argument(
+        "--src",
+        default=os.environ.get("DECKPRISM_ACCESS_URL_SOURCE", ""),
+        help="kubelet secret path (often 0640 under fsGroup)",
+    )
+    stage.add_argument(
+        "--dest",
+        default=os.environ.get("DECKPRISM_ACCESS_URL_FILE", ""),
+        help="0600 destination (emptyDir)",
+    )
+
     args = parser.parse_args(argv)
     cmd = args.cmd or "serve"
     if cmd == "serve":
@@ -78,8 +92,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "claim":
         return _claim(access_url_stdin=args.access_url_stdin, file=args.file)
+    if cmd == "stage-secret":
+        return _stage_secret(src=args.src, dest=args.dest)
     parser.print_help()
     return 2
+
+
+def _stage_secret(*, src: str, dest: str) -> int:
+    source = src.strip()
+    target = dest.strip()
+    if not source or not target:
+        print("stage-secret needs --src and --dest", file=sys.stderr)
+        return 2
+    try:
+        path = stage_access_url(Path(source), Path(target))
+    except SecretError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"staged {path} mode 600")
+    return 0
 
 
 def _claim(*, access_url_stdin: bool, file: str | None) -> int:

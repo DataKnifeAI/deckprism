@@ -42,9 +42,12 @@ At cap with no usable cache: fail closed. `GET /accounts` always sends
 
 ## Secrets
 
-Access URL lives in a 0600 file. Load refuses a world-readable file. Errors
-and tool results go through a redactor. Tests assert the URL never appears
-in output.
+Access URL lives in a 0600 file. Load refuses group- or world-readable
+files. ClusterIP pods copy the kubelet secret (often 0640 under `fsGroup`)
+onto `/tmp/deckprism/access-url` with `deckprism stage-secret` in an init
+container; the MCP process never loads `/run/secrets` directly. Errors and
+tool results go through a redactor. Tests assert the URL never appears in
+output.
 
 ## Authentik
 

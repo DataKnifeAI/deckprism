@@ -56,12 +56,13 @@ deploy:
         echo "Missing secret/deckprism (keys access-url and mcp-token)"
         exit 1
       fi
-      kubectl apply -f deploy/k8s/prod/deckprism.yaml
-      kubectl -n "$NAMESPACE" set image deployment/deckprism mcp="$IMAGE"
+      sed "s#harbor.dataknife.net/library/deckprism:latest#$IMAGE#g" \
+        deploy/k8s/prod/deckprism.yaml > /tmp/deckprism-apply.yaml
+      kubectl apply -f /tmp/deckprism-apply.yaml
       kubectl -n "$NAMESPACE" annotate deployment/deckprism \
         household.dataknife.ai/deployed-sha="$CI_COMMIT_SHA" \
         --overwrite
       kubectl -n "$NAMESPACE" rollout status deployment/deckprism --timeout=180s
-      kubectl -n "$NAMESPACE" get deployment/deckprism -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+      kubectl -n "$NAMESPACE" get deployment/deckprism -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.template.spec.initContainers[0].image}{"\n"}'
       kubectl -n "$NAMESPACE" exec deploy/deckprism -- \
         python -c "from deckprism.http import probe_listener; probe_listener()"
