@@ -21,17 +21,23 @@ v0 is the stdio row. HTTP is not in this tree yet.
 
 - `list_accounts`
 - `get_balances` (default; `balances-only=1`)
-- `get_transactions` (start **and** end required)
+- `get_transactions` (start **and** end; unix or ISO date; max 90 days)
 - `healthcheck`
 
 No claim, no categorize-write, no webhook, no sampling. Claim is
-`deckprism claim` on a TTY.
+`deckprism claim` on a TTY: decode the setup token to a
+`https://*.simplefin.org/simplefin/claim/...` URL, POST empty body, store
+the Access URL. Never POST the token to a generic claim endpoint.
 
 ## Cache and budget
 
 One household Access URL. Extra clients must share this cache; they do not
 each hit `/accounts`. Default cap 12 requests/day, hard max 24 (Bridge
-budget). Cache TTL 6 hours. At cap with no cache: fail closed.
+budget). Balances TTL 6 hours. Transaction windows reuse a 6h covering
+cache (filter locally when the stored `[start, end)` contains the request).
+At cap with no usable cache: fail closed. `GET /accounts` always sends
+`version=2`. Errors/`sferrors` from the last payload surface on tools and
+`healthcheck`.
 
 ## Secrets
 

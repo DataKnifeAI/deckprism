@@ -24,8 +24,8 @@ GitHub: <https://github.com/DataKnifeAI/deckprism>
 |------|-----|
 | `list_accounts` | ids, names, institutions |
 | `get_balances` | default path; `balances-only=1` on the wire |
-| `get_transactions` | requires a start/end window |
-| `healthcheck` | cache age, remaining daily budget, credential file present |
+| `get_transactions` | start **and** end (unix or `YYYY-MM-DD`); max 90 days; 6h covering cache |
+| `healthcheck` | cache age, remaining daily budget, last SimpleFIN errors, credential file |
 
 No claim, pay, transfer, categorize-write, webhook, or sampling.
 
@@ -35,7 +35,7 @@ The Access URL is a password. Claim from a terminal on this box:
 
 ```bash
 pip install -e .
-# Setup token from SimpleFIN Bridge → Apps → create, stdin only:
+# Setup token from SimpleFIN Bridge → Apps → create (base64 claim URL), stdin only:
 deckprism claim
 # Already have an Access URL:
 deckprism claim --access-url-stdin

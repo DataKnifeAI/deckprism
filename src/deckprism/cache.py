@@ -46,6 +46,10 @@ class CacheState:
     payload: dict[str, Any] | None
     day: str
     requests: int
+    txn_fetched_at: datetime | None = None
+    txn_payload: dict[str, Any] | None = None
+    txn_start: int | None = None
+    txn_end: int | None = None
 
     @property
     def age_seconds(self) -> int | None:
@@ -53,22 +57,69 @@ class CacheState:
             return None
         return int((datetime.now(UTC) - self.fetched_at).total_seconds())
 
+    @property
+    def txn_age_seconds(self) -> int | None:
+        if self.txn_fetched_at is None:
+            return None
+        return int((datetime.now(UTC) - self.txn_fetched_at).total_seconds())
+
 
 def load_state(path: Path) -> CacheState:
     if not path.is_file():
         return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
+    if not isinstance(raw, dict):
+        return CacheState(fetched_at=None, payload=None, day=_today(), requests=0)
     fetched = raw.get("fetched_at")
-    fetched_at = datetime.fromisoformat(fetched) if fetched else None
+    fetched_at = None
+    if fetched:
+        try:
+            fetched_at = datetime.fromisoformat(fetched)
+        except (TypeError, ValueError):
+            fetched_at = None
     day = raw.get("day") or _today()
-    requests = int(raw.get("requests") or 0)
+    try:
+        requests = int(raw.get("requests") or 0)
+    except (TypeError, ValueError):
+        requests = 0
     if day != _today():
         day = _today()
         requests = 0
     payload = raw.get("payload")
     if payload is not None and not isinstance(payload, dict):
         payload = None
-    return CacheState(fetched_at=fetched_at, payload=payload, day=day, requests=requests)
+    txn_payload = raw.get("txn_payload")
+    if txn_payload is not None and not isinstance(txn_payload, dict):
+        txn_payload = None
+    txn_fetched = raw.get("txn_fetched_at")
+    txn_fetched_at = None
+    if txn_fetched:
+        try:
+            txn_fetched_at = datetime.fromisoformat(txn_fetched)
+        except (TypeError, ValueError):
+            txn_fetched_at = None
+    try:
+        txn_start_raw = raw.get("txn_start")
+        txn_end_raw = raw.get("txn_end")
+        txn_start = int(txn_start_raw) if txn_start_raw is not None else None
+        txn_end = int(txn_end_raw) if txn_end_raw is not None else None
+    except (TypeError, ValueError):
+        txn_start = None
+        txn_end = None
+        txn_payload = None
+    return CacheState(
+        fetched_at=fetched_at,
+        payload=payload,
+        day=day,
+        requests=requests,
+        txn_fetched_at=txn_fetched_at,
+        txn_payload=txn_payload,
+        txn_start=txn_start,
+        txn_end=txn_end,
+    )
 
 
 def save_state(path: Path, state: CacheState) -> None:
@@ -78,6 +129,10 @@ def save_state(path: Path, state: CacheState) -> None:
         "payload": state.payload,
         "day": state.day,
         "requests": state.requests,
+        "txn_fetched_at": state.txn_fetched_at.isoformat() if state.txn_fetched_at else None,
+        "txn_payload": state.txn_payload,
+        "txn_start": state.txn_start,
+        "txn_end": state.txn_end,
     }
     path.write_text(json.dumps(body), encoding="utf-8")
     os.chmod(path, 0o600)

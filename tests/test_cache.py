@@ -37,3 +37,16 @@ def test_age_seconds(tmp_path):
     loaded = load_state(path)
     assert loaded.age_seconds is not None
     assert loaded.age_seconds >= 3600
+
+
+def test_malformed_txn_bounds_do_not_raise(tmp_path):
+    path = tmp_path / "accounts.json"
+    path.write_text(
+        '{"fetched_at": null, "payload": {}, "day": "2099-01-01",'
+        ' "requests": 1, "txn_start": "nope", "txn_end": "also"}',
+        encoding="utf-8",
+    )
+    loaded = load_state(path)
+    assert loaded.txn_start is None
+    assert loaded.txn_end is None
+    assert loaded.txn_payload is None

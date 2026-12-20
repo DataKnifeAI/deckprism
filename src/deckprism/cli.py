@@ -9,7 +9,12 @@ from pathlib import Path
 
 import httpx
 
-from deckprism.secrets import CLAIM_URL, SecretError, access_url_path, store_access_url
+from deckprism.secrets import (
+    SecretError,
+    access_url_path,
+    claim_url_from_setup_token,
+    store_access_url,
+)
 from deckprism.tools import ToolError, healthcheck
 
 
@@ -81,7 +86,8 @@ def _claim(*, access_url_stdin: bool, file: str | None) -> int:
 
 
 def _post_claim(setup_token: str) -> str:
-    response = httpx.post(CLAIM_URL, content=setup_token, timeout=30.0)
+    claim_url = claim_url_from_setup_token(setup_token)
+    response = httpx.post(claim_url, content=b"", timeout=30.0)
     if response.status_code >= 400:
         raise ValueError(f"claim HTTP {response.status_code}")
     return response.text.strip()
