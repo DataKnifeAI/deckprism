@@ -41,6 +41,7 @@ def test_fetch_balances_only_and_auth():
     payload = fetch_accounts(URL, balances_only=True, client=client)
     assert payload["accounts"] == []
     assert captured["params"]["balances-only"] == "1"
+    assert captured["params"]["version"] == "2"
     assert captured["auth"] == ("user", "pass-token")
     assert captured["url"].endswith("/accounts")
 
@@ -64,10 +65,13 @@ def test_summarize_strips_balances_when_asked():
                 "balance": "12.00",
             }
         ],
-        "errors": [],
+        "errors": ["quota warning"],
+        "sferrors": [{"code": "quota", "description": "slow down"}],
     }
     listed = summarize_accounts(payload, include_balances=False)
     assert "balance" not in listed["accounts"][0]
     assert listed["accounts"][0]["institution"] == "Example Bank"
+    assert listed["errors"] == ["quota warning"]
+    assert listed["sferrors"][0]["code"] == "quota"
     bal = summarize_accounts(payload, include_balances=True)
     assert bal["accounts"][0]["balance"] == "12.00"

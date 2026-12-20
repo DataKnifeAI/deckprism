@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import stat
 from pathlib import Path
@@ -47,6 +48,25 @@ def store_access_url(access_url: str, path: Path | None = None) -> Path:
         handle.write(access_url.strip() + "\n")
     os.chmod(target, 0o600)
     return target
+
+
+def claim_url_from_setup_token(token: str) -> str:
+    text = token.strip()
+    if not text:
+        raise SecretError("setup token is empty")
+    try:
+        raw = base64.b64decode(text, validate=False).decode("utf-8").strip()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise SecretError("setup token is not a SimpleFIN claim URL") from exc
+    split = urlsplit(raw)
+    host = (split.hostname or "").lower()
+    if split.scheme != "https":
+        raise SecretError("claim URL must be https")
+    if not host.endswith(".simplefin.org") and host != "simplefin.org":
+        raise SecretError("claim host is not SimpleFIN")
+    if "/simplefin/claim" not in split.path:
+        raise SecretError("setup token is not a SimpleFIN claim URL")
+    return raw
 
 
 def _validate_access_url(access_url: str) -> None:

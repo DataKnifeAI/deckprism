@@ -25,18 +25,18 @@ def fetch_accounts(
     access_url: str,
     *,
     balances_only: bool = True,
-    start: str | None = None,
-    end: str | None = None,
+    start: str | int | None = None,
+    end: str | int | None = None,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
     split = urlsplit(access_url)
-    params: dict[str, str] = {}
+    params: dict[str, str] = {"version": "2"}
     if balances_only:
         params["balances-only"] = "1"
     if start:
-        params["start-date"] = start
+        params["start-date"] = str(start)
     if end:
-        params["end-date"] = end
+        params["end-date"] = str(end)
     url = accounts_url(access_url)
     own = client is None
     http = client or httpx.Client(timeout=DEFAULT_TIMEOUT)
@@ -83,4 +83,8 @@ def summarize_accounts(payload: Mapping[str, Any], *, include_balances: bool) ->
             row["available_balance"] = item.get("available-balance")
             row["balance_date"] = item.get("balance-date")
         accounts.append(row)
-    return {"accounts": accounts, "errors": payload.get("errors") or []}
+    return {
+        "accounts": accounts,
+        "errors": list(payload.get("errors") or []),
+        "sferrors": list(payload.get("sferrors") or payload.get("errlist") or []),
+    }

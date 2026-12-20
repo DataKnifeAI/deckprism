@@ -27,6 +27,53 @@ def test_transactions_require_window():
         get_transactions("", "")
 
 
+def test_transactions_reject_window_over_90_days():
+    with pytest.raises(ToolError, match="90 days"):
+        get_transactions("2026-01-01", "2026-04-02")
+
+
+def test_transactions_use_covering_cache_without_http(tmp_path, monkeypatch):
+    cred = tmp_path / "access_url"
+    cache = tmp_path / "accounts.json"
+    store_access_url(URL, cred)
+    save_state(
+        cache,
+        CacheState(
+            fetched_at=datetime.now(UTC),
+            payload={"accounts": [], "errors": []},
+            day=datetime.now(UTC).date().isoformat(),
+            requests=1,
+            txn_fetched_at=datetime.now(UTC),
+            txn_start=1_700_000_000,
+            txn_end=1_700_864_000,
+            txn_payload={
+                "accounts": [
+                    {
+                        "id": "a1",
+                        "name": "Checking",
+                        "transactions": [
+                            {"id": "in", "posted": 1_700_100_000, "amount": "1.00"},
+                            {"id": "out", "posted": 1_700_900_000, "amount": "2.00"},
+                        ],
+                    }
+                ],
+                "errors": [],
+            },
+        ),
+    )
+    monkeypatch.setenv("DECKPRISM_ACCESS_URL_FILE", str(cred))
+    monkeypatch.setenv("DECKPRISM_CACHE_FILE", str(cache))
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("must not hit SimpleFIN when txn cache covers the window")
+
+    monkeypatch.setattr("deckprism.tools.fetch_accounts", boom)
+    listed = get_transactions("1700100000", "1700200000")
+    ids = [t["id"] for t in listed["accounts"][0]["transactions"]]
+    assert ids == ["in"]
+    assert listed["errors"] == []
+
+
 def test_list_accounts_uses_cache_without_http(tmp_path, monkeypatch):
     cred = tmp_path / "access_url"
     cache = tmp_path / "accounts.json"

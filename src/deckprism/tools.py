@@ -16,6 +16,7 @@ from deckprism.cache import (
 from deckprism.redact import redact
 from deckprism.secrets import SecretError, access_url_path, load_access_url
 from deckprism.simplefin import SimplefinError, fetch_accounts, summarize_accounts
+from deckprism.window import WindowError, unix_window
 
 TOOL_NAMES = (
     "list_accounts",
@@ -35,25 +36,40 @@ def _safe_error(exc: BaseException, access_url: str | None) -> str:
     return redact(str(exc), access_url)
 
 
-def _snapshot(
-    *,
-    balances_only: bool,
-    start: str | None = None,
-    end: str | None = None,
-    force: bool = False,
-) -> tuple[dict[str, Any], CacheState, str]:
-    path = cache_path()
-    state = load_state(path)
+def _load() -> tuple[CacheState, str]:
     try:
         access_url = load_access_url()
     except SecretError as exc:
         raise ToolError(str(exc)) from exc
+    return load_state(cache_path()), access_url
 
+
+def _budget_or_stale(state: CacheState, *, can_stale: bool) -> None:
+    cap = daily_cap()
+    if state.requests < cap:
+        return
+    if can_stale:
+        return
+    raise ToolError(f"Daily SimpleFIN budget exhausted ({cap}/{cap})")
+
+
+def _fetch(access_url: str, state: CacheState, **kwargs: Any) -> dict[str, Any]:
+    cap = daily_cap()
+    if state.requests >= cap:
+        raise ToolError(f"Daily SimpleFIN budget exhausted ({cap}/{cap})")
+    try:
+        payload = fetch_accounts(access_url, **kwargs)
+    except (SimplefinError, BudgetError) as exc:
+        raise ToolError(_safe_error(exc, access_url)) from None
+    state.requests += 1
+    save_state(cache_path(), state)
+    return payload
+
+
+def _snapshot(*, force: bool = False) -> tuple[dict[str, Any], CacheState, str]:
+    state, access_url = _load()
     fresh = (
         not force
-        and balances_only
-        and start is None
-        and end is None
         and state.payload is not None
         and state.age_seconds is not None
         and state.age_seconds < TTL_SECONDS
@@ -61,57 +77,91 @@ def _snapshot(
     if fresh:
         return state.payload, state, access_url
 
-    cap = daily_cap()
-    if state.requests >= cap:
-        if state.payload is not None and balances_only and start is None:
-            return state.payload, state, access_url
-        raise ToolError(f"Daily SimpleFIN budget exhausted ({cap}/{cap})")
+    if state.requests >= daily_cap() and state.payload is not None:
+        return state.payload, state, access_url
 
-    try:
-        payload = fetch_accounts(
-            access_url,
-            balances_only=balances_only,
-            start=start,
-            end=end,
-        )
-    except (SimplefinError, BudgetError) as exc:
-        raise ToolError(_safe_error(exc, access_url)) from None
-
-    if balances_only and start is None and end is None:
-        state.payload = payload
-        state.fetched_at = datetime.now(UTC)
-    state.requests += 1
-    save_state(path, state)
+    payload = _fetch(access_url, state, balances_only=True)
+    state.payload = payload
+    state.fetched_at = datetime.now(UTC)
+    save_state(cache_path(), state)
     return payload, state, access_url
 
 
+def _txn_covers(state: CacheState, start: int, end: int) -> bool:
+    if state.txn_payload is None or state.txn_start is None or state.txn_end is None:
+        return False
+    if state.txn_age_seconds is None or state.txn_age_seconds >= TTL_SECONDS:
+        if state.requests < daily_cap():
+            return False
+    return state.txn_start <= start and end <= state.txn_end
+
+
+def _filter_txns(payload: dict[str, Any], start: int, end: int) -> dict[str, Any]:
+    accounts = []
+    for item in payload.get("accounts") or []:
+        if not isinstance(item, dict):
+            continue
+        kept = []
+        for txn in item.get("transactions") or []:
+            if not isinstance(txn, dict):
+                continue
+            try:
+                posted = int(txn.get("posted") or 0)
+            except (TypeError, ValueError):
+                continue
+            if start <= posted < end:
+                kept.append(txn)
+        accounts.append(
+            {
+                "id": item.get("id"),
+                "name": item.get("name"),
+                "transactions": kept,
+            }
+        )
+    return {
+        "accounts": accounts,
+        "errors": list(payload.get("errors") or []),
+        "sferrors": list(payload.get("sferrors") or payload.get("errlist") or []),
+    }
+
+
 def list_accounts() -> dict[str, Any]:
-    payload, _, access_url = _snapshot(balances_only=True)
+    payload, _, access_url = _snapshot()
     return redact_payload(summarize_accounts(payload, include_balances=False), access_url)
 
 
 def get_balances() -> dict[str, Any]:
-    payload, _, _ = _snapshot(balances_only=True)
-    return summarize_accounts(payload, include_balances=True)
+    payload, _, access_url = _snapshot()
+    return redact_payload(summarize_accounts(payload, include_balances=True), access_url)
 
 
 def get_transactions(start: str, end: str) -> dict[str, Any]:
     if not start or not end:
         raise ToolError("get_transactions requires start and end (unix seconds or ISO date)")
-    payload, _, access_url = _snapshot(balances_only=False, start=start, end=end)
-    accounts = []
-    for item in payload.get("accounts") or []:
-        if not isinstance(item, dict):
-            continue
-        txns = item.get("transactions") or []
-        accounts.append(
-            {
-                "id": item.get("id"),
-                "name": item.get("name"),
-                "transactions": txns,
-            }
-        )
-    return redact_payload({"accounts": accounts}, access_url)
+    try:
+        start_ts, end_ts = unix_window(start, end)
+    except WindowError as exc:
+        raise ToolError(str(exc)) from exc
+
+    state, access_url = _load()
+    if _txn_covers(state, start_ts, end_ts):
+        assert state.txn_payload is not None
+        return redact_payload(_filter_txns(state.txn_payload, start_ts, end_ts), access_url)
+
+    _budget_or_stale(state, can_stale=False)
+    payload = _fetch(
+        access_url,
+        state,
+        balances_only=False,
+        start=start_ts,
+        end=end_ts,
+    )
+    state.txn_payload = payload
+    state.txn_fetched_at = datetime.now(UTC)
+    state.txn_start = start_ts
+    state.txn_end = end_ts
+    save_state(cache_path(), state)
+    return redact_payload(_filter_txns(payload, start_ts, end_ts), access_url)
 
 
 def healthcheck() -> dict[str, Any]:
@@ -121,20 +171,26 @@ def healthcheck() -> dict[str, Any]:
     present = cred_path.is_file()
     cap = daily_cap()
     remaining = max(cap - state.requests, 0)
+    errors: list[Any] = []
+    for blob in (state.payload, state.txn_payload):
+        if not blob:
+            continue
+        errors.extend(blob.get("errors") or [])
+        errors.extend(blob.get("sferrors") or blob.get("errlist") or [])
     return {
         "credential_file": str(cred_path),
         "credential_present": present,
         "cache_age_seconds": state.age_seconds,
+        "txn_cache_age_seconds": state.txn_age_seconds,
         "requests_today": state.requests,
         "daily_cap": cap,
         "remaining": remaining,
+        "last_errors": errors,
         "tools": list(TOOL_NAMES),
     }
 
 
 def redact_payload(payload: dict[str, Any], access_url: str) -> dict[str, Any]:
-    # JSON round-trip through redact on string values only happens in tests;
-    # keep a shallow walk so nested strings cannot leak userinfo.
     out: dict[str, Any] = {}
     for key, value in payload.items():
         if isinstance(value, str):

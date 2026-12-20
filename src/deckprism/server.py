@@ -16,7 +16,10 @@ from deckprism.tools import (
 mcp = FastMCP("deckprism")
 
 
-@mcp.tool(name="list_accounts")
+@mcp.tool(
+    name="list_accounts",
+    description="Household accounts (id, name, institution). Uses 6h cache. No balances.",
+)
 def tool_list_accounts() -> dict:
     try:
         return list_accounts()
@@ -24,7 +27,10 @@ def tool_list_accounts() -> dict:
         return {"error": str(exc)}
 
 
-@mcp.tool(name="get_balances")
+@mcp.tool(
+    name="get_balances",
+    description="Account balances from the shared 6h cache. Prefer this over transactions.",
+)
 def tool_get_balances() -> dict:
     try:
         return get_balances()
@@ -32,7 +38,14 @@ def tool_get_balances() -> dict:
         return {"error": str(exc)}
 
 
-@mcp.tool(name="get_transactions")
+@mcp.tool(
+    name="get_transactions",
+    description=(
+        "Transactions in [start, end). start and end are unix seconds or YYYY-MM-DD. "
+        "Max 90 days. Cached 6h when the stored window covers the request. Counts against "
+        "the daily SimpleFIN cap when it has to fetch."
+    ),
+)
 def tool_get_transactions(start: str, end: str) -> dict:
     try:
         return get_transactions(start, end)
@@ -40,7 +53,10 @@ def tool_get_transactions(start: str, end: str) -> dict:
         return {"error": str(exc)}
 
 
-@mcp.tool(name="healthcheck")
+@mcp.tool(
+    name="healthcheck",
+    description="Credential present, cache age, remaining daily SimpleFIN budget, last errors.",
+)
 def tool_healthcheck() -> dict:
     try:
         return healthcheck()
