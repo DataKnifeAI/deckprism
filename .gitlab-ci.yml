@@ -1,0 +1,67 @@
+# GitHub already ran lint/test. Harbor publish + in-repo kubectl (apply + health).
+# Source: GitHub DataKnifeAI/deckprism → gitlab.com/dk-raas/dkai/tools/deckprism
+# Group CI vars (dk-raas/dkai): HARBOR_*, PRD_APPS_KUBECONFIG
+# ClusterIP only. No HTTPRoute. Not nprd-apps. Not *.dataknife.net.
+
+include:
+  - project: dk-raas/dkai/devops/sunobe
+    file:
+      - /gitlab/publish.yml
+
+variables:
+  IMAGE_NAME: deckprism
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy:
+  stage: deploy
+  image: harbor.dataknife.net/dockerhub/alpine/k8s:1.36.6
+  tags:
+    - kubernetes
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    KUBECONFIG: /tmp/kubeconfig
+  before_script:
+    - |
+      set -euo pipefail
+      if [ -z "${PRD_APPS_KUBECONFIG:-}" ]; then
+        echo "Missing group variable PRD_APPS_KUBECONFIG"
+        exit 1
+      fi
+      if printf '%s' "$PRD_APPS_KUBECONFIG" | base64 -d > "$KUBECONFIG" 2>/dev/null; then
+        :
+      else
+        printf '%s\n' "$PRD_APPS_KUBECONFIG" > "$KUBECONFIG"
+      fi
+      chmod 600 "$KUBECONFIG"
+      export KUBECONFIG
+      kubectl config use-context prd-apps
+      echo "Deploy target context=prd-apps namespace=deckprism"
+  script:
+    - |
+      set -euo pipefail
+      NAMESPACE="deckprism"
+      SHA_TAG="${CI_COMMIT_SHORT_SHA:-$CI_PIPELINE_ID}"
+      IMAGE="$HARBOR_REGISTRY/$HARBOR_PROJECT/$IMAGE_NAME:$SHA_TAG"
+      echo "Applying manifests, then rolling deckprism → $IMAGE"
+      kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"
+      if ! kubectl -n "$NAMESPACE" get secret harbor-registry-secret >/dev/null 2>&1; then
+        echo "Missing harbor-registry-secret in $NAMESPACE (copy from nojutsu once)"
+        exit 1
+      fi
+      if ! kubectl -n "$NAMESPACE" get secret deckprism >/dev/null 2>&1; then
+        echo "Missing secret/deckprism (keys access-url and mcp-token)"
+        exit 1
+      fi
+      kubectl apply -f deploy/k8s/prod/deckprism.yaml
+      kubectl -n "$NAMESPACE" set image deployment/deckprism mcp="$IMAGE"
+      kubectl -n "$NAMESPACE" annotate deployment/deckprism \
+        household.dataknife.ai/deployed-sha="$CI_COMMIT_SHA" \
+        --overwrite
+      kubectl -n "$NAMESPACE" rollout status deployment/deckprism --timeout=180s
+      kubectl -n "$NAMESPACE" get deployment/deckprism -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+      kubectl -n "$NAMESPACE" exec deploy/deckprism -- \
+        python -c "from deckprism.http import probe_listener; probe_listener()"

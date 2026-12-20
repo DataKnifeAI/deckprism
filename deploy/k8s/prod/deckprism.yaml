@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: deckprism
+  labels:
+    app.kubernetes.io/name: deckprism
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deckprism
+  namespace: deckprism
+  labels:
+    app: deckprism
+    app.kubernetes.io/name: deckprism
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deckprism
+  template:
+    metadata:
+      labels:
+        app: deckprism
+        app.kubernetes.io/name: deckprism
+    spec:
+      imagePullSecrets:
+        - name: harbor-registry-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: harbor.dataknife.net/library/deckprism:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DECKPRISM_ACCESS_URL_FILE
+              value: /run/secrets/deckprism/access-url
+            - name: DECKPRISM_CACHE_FILE
+              value: /tmp/deckprism/accounts.json
+            - name: DECKPRISM_DAILY_CAP
+              value: "12"
+            - name: DECKPRISM_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: deckprism
+                  key: mcp-token
+          volumeMounts:
+            - name: access
+              mountPath: /run/secrets/deckprism
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+      volumes:
+        - name: access
+          secret:
+            secretName: deckprism
+            defaultMode: 0600
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deckprism
+  namespace: deckprism
+  labels:
+    app: deckprism
+spec:
+  type: ClusterIP
+  selector:
+    app: deckprism
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

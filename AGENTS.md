@@ -12,4 +12,5 @@ copies, Cursor `.mdc`).
 - Access URL is a password. Never commit it, a live `.env`, or logs that print it.
 - Do not add pay, transfer, or claim MCP tools on a network listener.
 - Claim stays a human CLI on the box that owns the secret.
-- Keep the feed off nprd-apps, Bolster, and `*.dataknife.net`.
+- Keep the feed off nprd-apps, Bolster, and `*.dataknife.net` (ClusterIP, no HTTPRoute).
+- GitLab mirror: `dk-raas/dkai/tools/deckprism`. GitHub owns lint/test/review; GitLab owns Harbor + kubectl on prd-apps.

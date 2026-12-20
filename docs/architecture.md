@@ -12,10 +12,11 @@ the hold without opening it.
 | Consumers | Put the Access URL | Transport | Auth |
 |-----------|-------------------|-----------|------|
 | One laptop Hermes | 600 file next to that MCP | stdio subprocess | none (filtered env) |
-| Hermes + other local apps | one household Secret | streamable HTTP on loopback, then LAN | per-app bearer from Authentik |
+| Hermes + Nojutsu (prd-apps) | Secret `deckprism` keys `access-url`, `mcp-token` | streamable HTTP ClusterIP `deckprism.deckprism.svc` | bearer `DECKPRISM_MCP_TOKEN` (Authentik-minted) |
 | On nprd next to Bolster | nowhere | do not | — |
+| Public `*.dataknife.net` | nowhere | do not (no HTTPRoute) | — |
 
-v0 is the stdio row. HTTP is not in this tree yet.
+v0 stdio still runs on a laptop. HTTP is ClusterIP on **prd-apps** so Nojutsu can call it in-cluster. Bind `0.0.0.0` requires a bearer. `/healthz` is unauthenticated. No claim on the listener.
 
 ## Tool allowlist
 
@@ -45,9 +46,10 @@ Access URL lives in a 0600 file. Load refuses a world-readable file. Errors
 and tool results go through a redactor. Tests assert the URL never appears
 in output.
 
-## Authentik (later)
+## Authentik
 
-Issuer, not a cookie wall. One OAuth2/OIDC client per consumer. Scopes
-`balances` | `transactions` | `holdings`. Do not Traefik ForwardAuth `/mcp`.
-Do not name the app or slug Friday. Mint on a narrow role, not
-`authentik Admins`. Do not publish the feed on `*.dataknife.net`.
+Issuer, not a cookie wall. Mint a machine token into the `deckprism`
+Secret (`mcp-token`). One OAuth2/OIDC client per consumer later. Do not
+Traefik ForwardAuth `/mcp`. Do not name the app or slug Friday. Mint on a
+narrow role, not `authentik Admins`. Do not publish the feed on
+`*.dataknife.net`. Nojutsu talks to `http://deckprism.deckprism.svc.cluster.local/mcp`.

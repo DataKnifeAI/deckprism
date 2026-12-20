@@ -16,3 +16,5 @@ build/
 access_url
 *.access_url
 .cache/
+secret.yaml
+deploy/k8s/**/secret.yaml
