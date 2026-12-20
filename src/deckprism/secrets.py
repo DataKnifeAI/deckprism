@@ -1,4 +1,4 @@
-"""Access URL file: mode 600, never printed."""
+"""Access URL file: mode 600 on disk; k8s secret volumes skip unix mode."""
 
 from __future__ import annotations
 
@@ -17,6 +17,13 @@ class SecretError(RuntimeError):
     pass
 
 
+def secret_mode_ok(path: Path, mode: int) -> bool:
+    posix = path.as_posix()
+    if posix.startswith("/run/secrets/") or posix.startswith("/var/run/secrets/"):
+        return True
+    return not bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
+
+
 def access_url_path(override: str | None = None) -> Path:
     if override:
         return Path(override).expanduser()
@@ -31,7 +38,7 @@ def load_access_url(path: Path | None = None) -> str:
     if not target.is_file():
         raise SecretError(f"Access URL file missing: {target}")
     mode = target.stat().st_mode
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+    if not secret_mode_ok(target, mode):
         raise SecretError(f"Access URL file must be mode 600 or stricter: {target}")
     text = target.read_text(encoding="utf-8").strip()
     if not text:
