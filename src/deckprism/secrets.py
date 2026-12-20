@@ -18,7 +18,10 @@ class SecretError(RuntimeError):
 
 
 def secret_mode_ok(path: Path, mode: int) -> bool:
-    posix = path.as_posix()
+    try:
+        posix = path.resolve().as_posix()
+    except OSError:
+        return not bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
     if posix.startswith("/run/secrets/") or posix.startswith("/var/run/secrets/"):
         return True
     return not bool(mode & (stat.S_IRWXG | stat.S_IRWXO))

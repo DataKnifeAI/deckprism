@@ -35,6 +35,7 @@ def test_kube_secret_volume_allows_fsGroup_mode():
     assert secret_mode_ok(kube, 0o440)
     assert not secret_mode_ok(Path("/tmp/access_url"), 0o777)
     assert secret_mode_ok(Path("/tmp/access_url"), 0o600)
+    assert not secret_mode_ok(Path("/run/secrets/../../tmp/access_url"), 0o777)
 
 
 def test_store_rejects_missing_userinfo(tmp_path):
