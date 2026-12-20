@@ -12,11 +12,13 @@ This is not a dashboard, not a Bolster peel, and not `simplefin-mcp`.
 
 ## Status
 
-v0 is **stdio MCP** on the machine that holds the secret. HTTP + Authentik
-per-app tokens come when a second app needs the feed. The feed stays on
-household LAN or loopback — not `*.dataknife.net`, not nprd-apps.
+v0 is **stdio MCP** on the machine that holds the secret. When Nojutsu
+needs the feed, **streamable HTTP** runs as a ClusterIP on prd-apps
+(`http://deckprism.deckprism.svc.cluster.local/mcp`) with a bearer. The
+feed stays off `*.dataknife.net` (no HTTPRoute) and off nprd-apps.
 
 GitHub: <https://github.com/DataKnifeAI/deckprism>
+GitLab mirror: <https://gitlab.com/dk-raas/dkai/tools/deckprism>
 
 ## Tools
 
@@ -58,6 +60,25 @@ mcp_servers:
 
 Point the session at a **local** model if tool results must stay on-box.
 Restart Hermes to discover `mcp_deckprism_*`.
+
+## Cluster (Nojutsu)
+
+ClusterIP only. After Harbor publish:
+
+```bash
+# once per cluster: copy the Harbor pull secret
+kubectl -n nojutsu get secret harbor-registry-secret -o yaml \
+  | sed 's/namespace: nojutsu/namespace: deckprism/' \
+  | kubectl apply -f -
+
+# Access URL file (mode 600) and a bearer file named mcp-token. Never commit.
+kubectl -n deckprism create secret generic deckprism \
+  --from-file=access-url \
+  --from-file=mcp-token
+```
+
+Nojutsu calls `http://deckprism.deckprism.svc.cluster.local/mcp` with
+`Authorization: Bearer`. `deckprism serve --http` never exposes claim.
 
 ## Related
 

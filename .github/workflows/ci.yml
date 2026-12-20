@@ -4,8 +4,20 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   python:
     uses: DataKnifeAI/sunobe/.github/workflows/python.yml@main
     with:
       python_version: "3.13"
+  mirror:
+    name: Push to GitLab
+    needs: [python]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: DataKnifeAI/sunobe/.github/workflows/mirror.yml@main
+    with:
+      gitlab_mirror_path: dk-raas/dkai/tools/deckprism
+    secrets:
+      GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}

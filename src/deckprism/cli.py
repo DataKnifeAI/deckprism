@@ -1,9 +1,10 @@
-"""Claim from a TTY; serve stdio MCP. Access URL is never a flag."""
+"""Claim from a TTY; serve stdio or HTTP MCP. Access URL is never a flag."""
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -21,12 +22,27 @@ from deckprism.tools import ToolError, healthcheck
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="deckprism",
-        description="Household read-only bank window (SimpleFIN) as stdio MCP.",
+        description="Household read-only bank window (SimpleFIN) as MCP.",
     )
     sub = parser.add_subparsers(dest="cmd")
 
-    serve = sub.add_parser("serve", help="stdio MCP (default)")
+    serve = sub.add_parser("serve", help="stdio MCP (default); --http for ClusterIP")
     serve.set_defaults(cmd="serve")
+    serve.add_argument(
+        "--http",
+        action="store_true",
+        help="streamable HTTP MCP (query tools only; no claim)",
+    )
+    serve.add_argument(
+        "--host",
+        default=os.environ.get("DECKPRISM_HTTP_HOST", "127.0.0.1"),
+        help="HTTP bind. Off loopback requires DECKPRISM_MCP_TOKEN.",
+    )
+    serve.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("DECKPRISM_HTTP_PORT", "8080")),
+    )
 
     claim = sub.add_parser("claim", help="write Access URL from stdin (TTY)")
     claim.add_argument(
@@ -42,6 +58,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cmd = args.cmd or "serve"
     if cmd == "serve":
+        if getattr(args, "http", False):
+            from deckprism.http import run_http
+
+            run_http(args.host, args.port)
+            return 0
         from deckprism.server import run
 
         run()
